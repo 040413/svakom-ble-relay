@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SVAKOM ST462D 蓝牙中继 (Bluefy)</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --card: #1a1d27;
+      --border: #2a2f3f;
+      --text: #eef1f7;
+      --muted: #939bb0;
+      --primary: #6c8cff;
+      --success: #34d399;
+      --danger: #f87171;
+      --warn: #fbbf24;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    h1 { font-size: 20px; margin: 4px 0 0; display: flex; align-items: center; gap: 8px; }
+    .subtitle { font-size: 13px; color: var(--muted); margin: 0 0 4px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card-header { display: flex; justify-content: space-between; align-items: center; }
+    .card-title { font-size: 15px; font-weight: 600; }
+    .badge {
+      font-size: 12px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #252a38;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .badge.ok { background: rgba(52, 211, 153, 0.16); color: var(--success); }
+    .badge.err { background: rgba(248, 113, 113, 0.16); color: var(--danger); }
+    .badge.warn { background: rgba(251, 191, 36, 0.16); color: var(--warn); }
+    label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
+    input[type="text"], input[type="password"] {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #12151e;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+    }
+    input:focus { border-color: var(--primary); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      flex: 1;
+      min-width: 96px;
+      padding: 11px 14px;
+      border: none;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      background: #272d3d;
+      color: var(--text);
+      transition: opacity 0.15s;
+    }
+    button:active { opacity: 0.75; }
+    button.primary { background: var(--primary); color: #fff; }
+    button.success { background: #10b981; color: #fff; }
+    button.danger { background: #ef4444; color: #fff; }
+    button.small { padding: 8px 10px; font-size: 12px; min-width: 72px; }
+    .notice {
+      font-size: 12px;
+      color: var(--warn);
+      background: rgba(251, 191, 36, 0.1);
+      border: 1px solid rgba(251, 191, 36, 0.25);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    details { font-size: 13px; color: var(--muted); }
+    summary { cursor: pointer; user-select: none; padding: 2px 0; }
+    .advanced-grid { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+    .log-box {
+      background: #0b0d13;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      height: 190px;
+      overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      white-space: pre-wrap;
+      word-break: break-all;
+      color: #c7d0e2;
+    }
+    .log-ok { color: var(--success); }
+    .log-err { color: var(--danger); }
+    .log-rx { color: #60a5fa; }
+    .log-tx { color: #f59e0b; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div>
+      <h1>📡 SVAKOM BLE 蓝牙中继</h1>
+      <p class="subtitle">iOS Bluefy + Railway MCP 纯手机控制（适配 ST462D）</p>
+    </div>
+
+    <!-- 1. Railway MCP 中继服务器 -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">1. Railway 中继服务器</span>
+        <span id="wsBadge" class="badge">未连接</span>
+      </div>
+      <div>
+        <label for="serverUrl">Railway 域名或地址（填 https://... 或 wss://...）</label>
+        <input id="serverUrl" type="text" placeholder="https://你的项目.up.railway.app" />
+      </div>
+      <div>
+        <label for="tokenInput">访问密钥 Token（如未在 Railway 设置 RELAY_TOKEN 则留空）</label>
+        <input id="tokenInput" type="password" placeholder="可选" />
+      </div>
+      <div class="row">
+        <button id="btnWsConnect" class="primary">连接服务器</button>
+        <button id="btnWsDisconnect">断开</button>
+      </div>
+    </div>
+
+    <!-- 2. 蓝牙设备连接 -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">2. 蓝牙玩具连接</span>
+        <span id="bleBadge" class="badge">未连接</span>
+      </div>
+      <div class="row">
+        <button id="btnBleConnect" class="success">扫描并连接蓝牙</button>
+        <button id="btnBleDisconnect">断开蓝牙</button>
+      </div>
+      <details>
+        <summary>⚙️ 高级 UUID 设置（默认 SVAKOM 安全通道 FFE0/FFE1）</summary>
+        <div class="advanced-grid">
+          <div>
+            <label for="serviceUuid">Service UUID</label>
+            <input id="serviceUuid" type="text" value="0000ffe0-0000-1000-8000-00805f9b34fb" />
+          </div>
+          <div>
+            <label for="writeUuid">Write Characteristic UUID</label>
+            <input id="writeUuid" type="text" value="0000ffe1-0000-1000-8000-00805f9b34fb" />
+          </div>
+          <div>
+            <label for="notifyUuid">Notify Characteristic UUID（可选）</label>
+            <input id="notifyUuid" type="text" value="0000ffe2-0000-1000-8000-00805f9b34fb" />
+          </div>
+          <div class="notice">
+            🛡️ 安全保护已开启：程序已禁止向 AE00 / AE01（OTA 刷机通道）写入，避免设备变砖。
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <!-- 3. 无声音频后台保活 -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">3. 无声音频后台保活</span>
+        <span id="keepAliveBadge" class="badge">已关闭</span>
+      </div>
+      <div class="row">
+        <button id="btnKeepAlive" class="primary">开启后台保活</button>
+      </div>
+      <div class="notice">
+        ⚠️ 开启后切后台蓝牙不断连；但<strong>不要与小手机（糯叽叽）自带的后台保活同时开启</strong>，两者会抢占音频焦点导致冲突。
+      </div>
+    </div>
+
+    <!-- 4. ST462D 快速测试与调试 -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">4. ST462D 本地测试 / 自定义指令</span>
+      </div>
+      <div class="row">
+        <button class="small" onclick="quickSend('55 03 03 00 01 03')">通道3 低档</button>
+        <button class="small" onclick="quickSend('55 03 01 00 01 03')">通道1 低档</button>
+        <button class="small" onclick="quickSend('55 03 02 00 01 03')">通道2 低档</button>
+      </div>
+      <div class="row">
+        <button class="small" onclick="quickSend('55 04 00 00 00 32')">5504 50%</button>
+        <button class="small danger" onclick="quickStopAll()">⛔ 全部停止</button>
+      </div>
+      <div class="row">
+        <input id="customHex" type="text" placeholder="自定义 Hex，如 55 03 03 00 01 05" style="flex: 2;" />
+        <button class="small primary" onclick="sendCustomHex()" style="flex: 0.7;">发送</button>
+      </div>
+    </div>
+
+    <!-- 5. 运行日志 -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">5. 运行日志</span>
+        <button class="small" style="flex: 0; min-width: 60px;" onclick="clearLog()">清空</button>
+      </div>
+      <div id="logBox" class="log-box"></div>
+    </div>
+  </div>
+
+  <audio id="silentAudio" loop playsinline></audio>
+
+  <script>
+    // ==================== DOM & State ====================
+    const serverUrlEl = document.getElementById("serverUrl");
+    const tokenInputEl = document.getElementById("tokenInput");
+    const serviceUuidEl = document.getElementById("serviceUuid");
+    const writeUuidEl = document.getElementById("writeUuid");
+    const notifyUuidEl = document.getElementById("notifyUuid");
+    const wsBadge = document.getElementById("wsBadge");
+    const bleBadge = document.getElementById("bleBadge");
+    const keepAliveBadge = document.getElementById("keepAliveBadge");
+    const btnKeepAlive = document.getElementById("btnKeepAlive");
+    const logBox = document.getElementById("logBox");
+    const silentAudio = document.getElementById("silentAudio");
+
+    let ws = null;
+    let wsManualClose = false;
+    let wsReconnectTimer = null;
+    let wsPingTimer = null;
+
+    let bleDevice = null;
+    let bleServer = null;
+    let writeChar = null;
+    let notifyChar = null;
+    let keepAliveActive = false;
+
+    // Load saved settings
+    serverUrlEl.value = localStorage.getItem("relay_server_url") || "";
+    tokenInputEl.value = localStorage.getItem("relay_token") || "";
+    if (localStorage.getItem("ble_service_uuid")) serviceUuidEl.value = localStorage.getItem("ble_service_uuid");
+    if (localStorage.getItem("ble_write_uuid")) writeUuidEl.value = localStorage.getItem("ble_write_uuid");
+    if (localStorage.getItem("ble_notify_uuid")) notifyUuidEl.value = localStorage.getItem("ble_notify_uuid");
+
+    function log(text, cls = "") {
+      const time = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+      const line = document.createElement("div");
+      if (cls) line.className = cls;
+      line.textContent = `[${time}] ${text}`;
+      logBox.appendChild(line);
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    function clearLog() {
+      logBox.innerHTML = "";
+    }
+
+    function setBadge(el, text, type = "") {
+      el.textContent = text;
+      el.className = "badge" + (type ? " " + type : "");
+    }
+
+    // ==================== Hex Helpers ====================
+    function hexToBytes(hexStr) {
+      const clean = String(hexStr || "").replace(/[^0-9a-fA-F]/g, "");
+      if (!clean || clean.length % 2 !== 0) {
+        throw new Error("无效的 Hex 格式：" + hexStr);
+      }
+      const bytes = new Uint8Array(clean.length / 2);
+      for (let i = 0; i < clean.length; i += 2) {
+        bytes[i / 2] = parseInt(clean.slice(i, i + 2), 16);
+      }
+      return bytes;
+    }
+
+    function bytesToHex(dataViewOrArray) {
+      const bytes = dataViewOrArray instanceof DataView
+        ? new Uint8Array(dataViewOrArray.buffer, dataViewOrArray.byteOffset, dataViewOrArray.byteLength)
+        : new Uint8Array(dataViewOrArray);
+      return Array.from(bytes).map(b => b.toString(16).padStart(2, "0").toUpperCase()).join(" ");
+    }
+
+    // ==================== WebSocket (Railway Relay) ====================
+    function buildWsUrl() {
+      let raw = serverUrlEl.value.trim();
+      if (!raw) throw new Error("请先填写 Railway 服务器地址");
+      localStorage.setItem("relay_server_url", raw);
+      const token = tokenInputEl.value.trim();
+      localStorage.setItem("relay_token", token);
+
+      raw = raw.replace(/\/+$/, "");
+      if (raw.startsWith("https://")) raw = "wss://" + raw.slice(8);
+      else if (raw.startsWith("http://")) raw = "ws://" + raw.slice(7);
+      else if (!raw.startsWith("ws://") && !raw.startsWith("wss://")) raw = "wss://" + raw;
+
+      if (!raw.endsWith("/ws")) raw += "/ws";
+      if (token) raw += `?token=${encodeURIComponent(token)}`;
+      return raw;
+    }
+
+    function sendWs(obj) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(obj));
+      }
+    }
+
+    function reportBleStatus() {
+      sendWs({
+        type: "ble_status",
+        connected: Boolean(bleDevice && bleDevice.gatt && bleDevice.gatt.connected && writeChar),
+        deviceName: bleDevice ? bleDevice.name || "Unknown BLE" : null,
+      });
+    }
+
+    function connectWs() {
+      let url;
+      try {
+        url = buildWsUrl();
+      } catch (e) {
+        log(e.message, "log-err");
+        return;
+      }
+
+      wsManualClose = false;
+      clearTimeout(wsReconnectTimer);
+      if (ws) {
+        try { ws.close(); } catch {}
+      }
+
+      setBadge(wsBadge, "连接中...", "warn");
+      log(`正在连接中继服务器: ${url.split("?")[0]}`);
+
+      ws = new WebSocket(url);
+
+      ws.onopen = () => {
+        setBadge(wsBadge, "已连接", "ok");
+        log("已连接到 Railway MCP 中继服务器", "log-ok");
+        reportBleStatus();
+
+        clearInterval(wsPingTimer);
+        wsPingTimer = setInterval(() => {
+          sendWs({ type: "ping" });
+        }, 20000);
+      };
+
+      ws.onmessage = async (event) => {
+        let msg;
+        try { msg = JSON.parse(event.data); } catch { return; }
+
+        if (msg.type === "welcome") {
+          log("服务器握手成功", "log-ok");
+          return;
+        }
+        if (msg.type === "pong") return;
+
+        if (msg.type === "ble_command") {
+          log(`收到 AI/MCP 指令: ${msg.action} ${msg.hex || (msg.hexList || []).join(", ")}`, "log-rx");
+          try {
+            if (msg.action === "write_hex" && msg.hex) {
+              await writeHexToBle(msg.hex);
+            } else if (msg.action === "write_hex_batch" && Array.isArray(msg.hexList)) {
+              for (const h of msg.hexList) {
+                await writeHexToBle(h);
+                await new Promise(r => setTimeout(r, 80));
+              }
+            }
+            sendWs({ type: "ble_result", requestId: msg.requestId, ok: true, message: "指令已写入蓝牙" });
+          } catch (err) {
+            log(`蓝牙写入失败: ${err.message}`, "log-err");
+            sendWs({ type: "ble_result", requestId: msg.requestId, ok: false, error: err.message });
+          }
+        }
+      };
+
+      ws.onclose = () => {
+        clearInterval(wsPingTimer);
+        setBadge(wsBadge, "已断开", "err");
+        if (!wsManualClose) {
+          log("服务器连接断开，3 秒后自动重连...", "log-err");
+          wsReconnectTimer = setTimeout(connectWs, 3000);
+        } else {
+          log("已手动断开服务器连接");
+        }
+      };
+
+      ws.onerror = () => {
+        log("WebSocket 连接出错，请检查地址和网络（需开梯子）", "log-err");
+      };
+    }
+
+    function disconnectWs() {
+      wsManualClose = true;
+      clearTimeout(wsReconnectTimer);
+      clearInterval(wsPingTimer);
+      if (ws) ws.close();
+      setBadge(wsBadge, "未连接");
+    }
+
+    document.getElementById("btnWsConnect").addEventListener("click", connectWs);
+    document.getElementById("btnWsDisconnect").addEventListener("click", disconnectWs);
+
+    // ==================== Web Bluetooth (Bluefy) ====================
+    function isUnsafeOtaUuid(uuid) {
+      const lower = String(uuid || "").toLowerCase();
+      return lower.includes("0000ae00") || lower.includes("0000ae01") || lower === "ae00" || lower === "ae01";
+    }
+
+    async function connectBle() {
+      if (!navigator.bluetooth) {
+        log("当前浏览器不支持 Web Bluetooth！请使用 iPhone 的 Bluefy 浏览器打开本页面。", "log-err");
+        return;
+      }
+
+      const svcUuid = serviceUuidEl.value.trim().toLowerCase();
+      const wrUuid = writeUuidEl.value.trim().toLowerCase();
+      const ntUuid = notifyUuidEl.value.trim().toLowerCase();
+
+      if (isUnsafeOtaUuid(svcUuid) || isUnsafeOtaUuid(wrUuid)) {
+        log("🛡️ 已阻止连接 AE00/AE01 通道（SVAKOM OTA 刷机通道，写入会导致变砖）！", "log-err");
+        return;
+      }
+
+      localStorage.setItem("ble_service_uuid", svcUuid);
+      localStorage.setItem("ble_write_uuid", wrUuid);
+      localStorage.setItem("ble_notify_uuid", ntUuid);
+
+      try {
+        setBadge(bleBadge, "扫描中...", "warn");
+        log("正在打开蓝牙设备列表，请选择你的 SVAKOM 设备...");
+
+        // Bluefy works best with acceptAllDevices: true + optionalServices
+        bleDevice = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: [svcUuid, 0xffe0, "0000ffe0-0000-1000-8000-00805f9b34fb"],
+        });
+
+        bleDevice.addEventListener("gattserverdisconnected", () => {
+          writeChar = null;
+          notifyChar = null;
+          setBadge(bleBadge, "已断开", "err");
+          log("蓝牙设备已断开连接", "log-err");
+          reportBleStatus();
+        });
+
+        log(`已选择设备: ${bleDevice.name || "未命名设备"}，正在连接 GATT...`);
+        bleServer = await bleDevice.gatt.connect();
+
+        // Discover primary services to help debug ST462D if needed
+        try {
+          const services = await bleServer.getPrimaryServices();
+          log(`发现服务: ${services.map(s => s.uuid).join(", ")}`);
+        } catch {}
+
+        const service = await bleServer.getPrimaryService(svcUuid);
+        writeChar = await service.getCharacteristic(wrUuid);
+        log(`成功绑定写入通道: ${writeChar.uuid}`, "log-ok");
+
+        // Optional notify channel
+        if (ntUuid) {
+          try {
+            notifyChar = await service.getCharacteristic(ntUuid);
+            await notifyChar.startNotifications();
+            notifyChar.addEventListener("characteristicvaluechanged", (e) => {
+              const hex = bytesToHex(e.target.value);
+              log(`蓝牙回包 (Notify): ${hex}`, "log-rx");
+              sendWs({ type: "ble_notify", hex });
+            });
+            log(`已监听回包通道: ${notifyChar.uuid}`, "log-ok");
+          } catch (e) {
+            log(`提示：未能订阅 Notify 通道（不影响写入控制）: ${e.message}`);
+          }
+        }
+
+        setBadge(bleBadge, `已连接: ${bleDevice.name || "BLE"}`, "ok");
+        log("蓝牙玩具连接成功！现在可以测试指令或让 AI 远程控制了。", "log-ok");
+        reportBleStatus();
+      } catch (err) {
+        setBadge(bleBadge, "连接失败", "err");
+        log(`蓝牙连接失败: ${err.message}`, "log-err");
+        reportBleStatus();
+      }
+    }
+
+    function disconnectBle() {
+      if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
+        bleDevice.gatt.disconnect();
+      }
+      writeChar = null;
+      notifyChar = null;
+      setBadge(bleBadge, "未连接");
+      reportBleStatus();
+      log("已主动断开蓝牙");
+    }
+
+    async function writeHexToBle(hexStr) {
+      if (!writeChar || !bleDevice?.gatt?.connected) {
+        throw new Error("蓝牙未连接");
+      }
+      if (isUnsafeOtaUuid(writeChar.uuid)) {
+        throw new Error("安全拦截：禁止写入 OTA 通道");
+      }
+      const bytes = hexToBytes(hexStr);
+      log(`发送蓝牙指令 -> ${bytesToHex(bytes)}`, "log-tx");
+      if (typeof writeChar.writeValueWithoutResponse === "function") {
+        try {
+          await writeChar.writeValueWithoutResponse(bytes);
+          return;
+        } catch {
+          // Fallback for Bluefy / characteristics requiring response
+        }
+      }
+      await writeChar.writeValue(bytes);
+    }
+
+    document.getElementById("btnBleConnect").addEventListener("click", connectBle);
+    document.getElementById("btnBleDisconnect").addEventListener("click", disconnectBle);
+
+    // ==================== Quick Test Controls ====================
+    async function quickSend(hex) {
+      try {
+        await writeHexToBle(hex);
+      } catch (e) {
+        log(`发送失败: ${e.message}`, "log-err");
+      }
+    }
+
+    async function quickStopAll() {
+      const stops = ["55 03 03 00 00 00", "55 03 01 00 00 00", "55 03 02 00 00 00", "55 04 00 00 00 00"];
+      for (const h of stops) {
+        try {
+          await writeHexToBle(h);
+          await new Promise(r => setTimeout(r, 80));
+        } catch (e) {
+          log(`停止指令失败: ${e.message}`, "log-err");
+          break;
+        }
+      }
+    }
+
+    async function sendCustomHex() {
+      const hex = document.getElementById("customHex").value.trim();
+      if (!hex) return;
+      await quickSend(hex);
+    }
+
+    // ==================== Silent Audio Keep-Alive (iOS Bluefy) ====================
+    function createSilentWavUrl() {
+      const sampleRate = 8000;
+      const numSamples = sampleRate; // 1 second of silence
+      const buffer = new ArrayBuffer(44 + numSamples * 2);
+      const view = new DataView(buffer);
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+      };
+      writeStr(0, "RIFF");
+      view.setUint32(4, 36 + numSamples * 2, true);
+      writeStr(8, "WAVE");
+      writeStr(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true); // PCM
+      view.setUint16(22, 1, true); // Mono
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, "data");
+      view.setUint32(40, numSamples * 2, true);
+      return URL.createObjectURL(new Blob([buffer], { type: "audio/wav" }));
+    }
+
+    silentAudio.src = createSilentWavUrl();
+
+    btnKeepAlive.addEventListener("click", async () => {
+      if (!keepAliveActive) {
+        try {
+          await silentAudio.play();
+          keepAliveActive = true;
+          if ("mediaSession" in navigator) {
+            navigator.mediaSession.metadata = new MediaMetadata({
+              title: "SVAKOM BLE 后台保活中",
+              artist: "Bluefy 中继",
+            });
+          }
+          setBadge(keepAliveBadge, "保活运行中", "ok");
+          btnKeepAlive.textContent = "关闭后台保活";
+          btnKeepAlive.className = "danger";
+          log("无声音频后台保活已开启（切后台不会断开蓝牙）", "log-ok");
+        } catch (e) {
+          log(`无法开启无声音频保活: ${e.message}`, "log-err");
+        }
+      } else {
+        silentAudio.pause();
+        keepAliveActive = false;
+        setBadge(keepAliveBadge, "已关闭");
+        btnKeepAlive.textContent = "开启后台保活";
+        btnKeepAlive.className = "primary";
+        log("无声音频后台保活已关闭");
+      }
+    });
+
+    log("页面就绪：请先连接 Railway 服务器，再点击「扫描并连接蓝牙」。");
+  </script>
+</body>
+</html>

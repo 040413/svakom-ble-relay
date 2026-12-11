@@ -1,0 +1,17 @@
+{
+  "name": "svakom-ble-mcp-relay",
+  "version": "1.0.0",
+  "description": "Railway MCP + WebSocket relay server for iOS Bluefy BLE control (SVAKOM ST462D)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}
